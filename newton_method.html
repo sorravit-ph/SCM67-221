@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Newton's Method: tangent lines and the next estimate</title>
+<style>
+/* Plan: plot left, controls and table right, stacked on phones. Blue curve, red tangent steps, green root. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #5d6679; --grid: #dde1e8;
+  --blue: #1f5fbf; --red: #c43b31; --green: #1d7a46; --soft: #eaf0fa;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14181f; --panel: #1c222c; --ink: #e8ebf1; --muted: #9aa4b6; --grid: #323b4a;
+    --blue: #7db0ff; --red: #ff8a80; --green: #6fd39b; --soft: #243247; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); }
+body { padding: 20px 16px 32px; line-height: 1.45; }
+main { max-width: 1040px; margin: 0 auto; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; text-wrap: balance; }
+p.lead { margin: 0 0 16px; color: var(--muted); max-width: 70ch; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; }
+.card + .card { margin-top: 16px; }
+h2 { font-size: 1rem; margin: 0 0 8px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--muted); font-size: 12px; font-family: var(--font); }
+@media (max-width: 480px) { svg text { font-size: 18px; } }
+.ctl { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) 4.4rem; gap: 10px; align-items: center; margin: 10px 0; }
+.ctl label { font-weight: 600; }
+.ctl output { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+input[type=range] { width: 100%; accent-color: var(--blue); min-height: 28px; }
+select { font: inherit; padding: 8px 10px; min-height: 40px; border-radius: 8px; border: 1px solid var(--muted);
+  background: var(--panel); color: var(--ink); max-width: 100%; }
+button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--blue); background: var(--panel);
+  color: var(--blue); cursor: pointer; min-height: 40px; }
+button.primary { background: var(--blue); color: var(--bg); }
+button:disabled { opacity: 0.45; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ask label.opt { display: block; margin: 4px 0; }
+.ask { border-top: 1px solid var(--grid); margin-top: 12px; padding-top: 10px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.92rem; }
+th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: center; }
+.note { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: currentColor; }
+.legend .l1 { color: var(--blue); } .legend .l2 { color: var(--red); } .legend .l3 { color: var(--green); }
+#reveal[hidden], .hid[hidden] { display: none; }
+#reveal { background: var(--soft); border-radius: 8px; padding: 8px 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Newton's Method</h1>
+  <p class="lead">Pick a function and a starting estimate <em>x</em><sub>1</sub>. Each step draws the tangent line at the current estimate; where it crosses the <em>x</em>-axis is the next estimate.</p>
+  <div class="grid">
+    <div class="card">
+      <h2 id="ftitle">Graph</h2>
+      <svg id="plot" viewBox="0 0 600 380" role="img" aria-label="Graph of the function with the tangent lines of Newton's method"></svg>
+      <div class="legend"><span class="l1">y = f(x)</span><span class="l2">tangent lines</span><span class="l3">zero of f</span></div>
+    </div>
+    <div>
+      <div class="card">
+        <h2>Controls</h2>
+        <label for="fsel" style="font-weight:600">Function</label><br>
+        <select id="fsel"></select>
+        <div class="ctl"><label for="x1">x₁</label><input id="x1" type="range"><output id="x1v"></output></div>
+        <div class="ask" id="ask">
+          <strong>Predict first.</strong> <span id="qtext"></span>
+          <div id="opts"></div>
+          <div class="row"><button id="lock" class="primary">Lock my prediction</button></div>
+        </div>
+        <div class="row">
+          <button id="step" disabled>Next step</button>
+          <button id="run" disabled>Run 5 steps</button>
+          <button id="reset">Reset</button>
+        </div>
+        <div id="reveal" hidden></div>
+      </div>
+      <div class="card">
+        <h2>Estimates</h2>
+        <div class="tablewrap"><table id="tbl"><thead><tr>
+          <th>n</th><th>xₙ</th><th>f(xₙ)</th><th>|xₙ − r|</th><th class="hid" id="rh" hidden>eₙ₊₁ / eₙ²</th>
+        </tr></thead><tbody></tbody></table></div>
+        <p class="note">r is the zero of f found by bisection. eₙ = |xₙ − r|.</p>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const FUNCS = [
+  { id: "cube", label: "f(x) = x³ − 2", f: x => x*x*x - 2, d: x => 3*x*x,
+    view: [-0.5, 2.6, -4, 8], range: [0.8, 2.5, 0.05], x1: 2.0, bracket: [0, 3], kind: "converge",
+    q: "Starting at x₁ = 2, suppose the error eₙ = |xₙ − r| is already small. After one more step, the new error eₙ₊₁ will be about:",
+    opts: ["half of eₙ", "a constant times eₙ² (much smaller than eₙ)", "about the same as eₙ"], ans: 1 },
+  { id: "cos", label: "f(x) = cos x − x", f: x => Math.cos(x) - x, d: x => -Math.sin(x) - 1,
+    view: [-0.5, 2.5, -2.5, 1.5], range: [0.1, 1.5, 0.05], x1: 0.3, bracket: [0, 1], kind: "converge",
+    q: "Starting at x₁ = 0.3, suppose the error eₙ = |xₙ − r| is already small. After one more step, the new error eₙ₊₁ will be about:",
+    opts: ["half of eₙ", "a constant times eₙ² (much smaller than eₙ)", "about the same as eₙ"], ans: 1 },
+  { id: "cycle", label: "f(x) = x³ − 2x + 2  (a case where the method fails)", f: x => x*x*x - 2*x + 2, d: x => 3*x*x - 2,
+    view: [-2.4, 2.0, -4, 6], range: [-2.2, 1.8, 0.05], x1: 0.0, bracket: [-3, -1], kind: "cycle",
+    q: "Starting at x₁ = 0, will the estimates settle down to the zero of f?",
+    opts: ["yes, after a few steps", "no", "cannot tell without computing"], ans: 1 }
+];
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+let cur, xs, locked, choice;
+
+function bisect(F) { let [a, b] = F.bracket, fa = F.f(a);
+  for (let i = 0; i < 200; i++) { const m = (a + b) / 2, fm = F.f(m);
+    if (fa * fm <= 0) b = m; else { a = m; fa = fm; } } return (a + b) / 2; }
+FUNCS.forEach(F => F.r = bisect(F));
+
+function fmt(v) { return Math.abs(v) >= 1e-3 && Math.abs(v) < 1e4 ? v.toFixed(6) : v === 0 ? "0" : v.toExponential(3); }
+
+function setup(id) {
+  cur = FUNCS.find(F => F.id === id);
+  const s = $("x1"); [s.min, s.max, s.step] = cur.range; s.value = cur.x1; $("x1v").textContent = (+s.value).toFixed(2);
+  $("ftitle").textContent = cur.label.split("  ")[0];
+  $("qtext").textContent = cur.q;
+  $("opts").innerHTML = cur.opts.map((t, i) => `<label class="opt"><input type="radio" name="p" value="${i}"> ${t}</label>`).join("");
+  reset();
+}
+function reset() {
+  xs = [+$("x1").value]; locked = false; choice = null;
+  $("lock").disabled = false; $("step").disabled = true; $("run").disabled = true;
+  $("reveal").hidden = true; $("rh").hidden = true;
+  document.querySelectorAll("input[name=p]").forEach(r => { r.checked = false; r.disabled = false; });
+  draw();
+}
+function next() {
+  const x = xs[xs.length - 1], d = cur.d(x);
+  if (Math.abs(d) < 1e-12) return false;
+  xs.push(x - cur.f(x) / d); return true;
+}
+function el(name, attrs, parent) { const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+
+function draw() {
+  const svg = $("plot"); svg.innerHTML = "";
+  const [x0, x1, y0, y1] = cur.view, W = 600, H = 380, L = 36, R = 12, T = 12, B = 28;
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => H - B - (y - y0) / (y1 - y0) * (H - T - B);
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const grid = css("--grid"), muted = css("--muted"), blue = css("--blue"), red = css("--red"), green = css("--green");
+  for (let gx = Math.ceil(x0); gx <= x1; gx++) { el("line", { x1: X(gx), x2: X(gx), y1: T, y2: H - B, stroke: grid }, svg);
+    const t = el("text", { x: X(gx), y: H - 10, "text-anchor": "middle" }, svg); t.textContent = gx; }
+  for (let gy = Math.ceil(y0); gy <= y1; gy += 2) { el("line", { x1: L, x2: W - R, y1: Y(gy), y2: Y(gy), stroke: grid }, svg);
+    const t = el("text", { x: L - 4, y: Y(gy) + 4, "text-anchor": "end" }, svg); t.textContent = gy; }
+  el("line", { x1: L, x2: W - R, y1: Y(0), y2: Y(0), stroke: muted, "stroke-width": 1.5 }, svg);
+  el("line", { x1: X(0), x2: X(0), y1: T, y2: H - B, stroke: muted, "stroke-width": 1.5 }, svg);
+  let pts = []; for (let i = 0; i <= 300; i++) { const x = x0 + (x1 - x0) * i / 300, y = cur.f(x);
+    if (y >= y0 - 2 && y <= y1 + 2) pts.push(X(x) + "," + Y(y)); else pts.push(null); }
+  let seg = []; const segs = []; pts.forEach(p => { if (p) seg.push(p); else { if (seg.length) segs.push(seg); seg = []; } }); if (seg.length) segs.push(seg);
+  segs.forEach(sg => el("polyline", { points: sg.join(" "), fill: "none", stroke: blue, "stroke-width": 2.5 }, svg));
+  el("circle", { cx: X(cur.r), cy: Y(0), r: 5, fill: "none", stroke: green, "stroke-width": 2.5 }, svg);
+  for (let i = 0; i < xs.length; i++) {
+    const x = xs[i], fx = cur.f(x), last = i === xs.length - 1;
+    if (!isFinite(x) || x < x0 - 5 || x > x1 + 5) continue;
+    el("line", { x1: X(x), x2: X(x), y1: Y(0), y2: Y(Math.max(y0, Math.min(y1, fx))), stroke: red, "stroke-dasharray": "4 3", opacity: 0.7 }, svg);
+    if (i + 1 < xs.length) { const xn = xs[i + 1], m = cur.d(x);
+      const ya = y0, yb = y1, xa = x + (ya - fx) / m, xb = x + (yb - fx) / m;
+      const ca = Math.max(x0, Math.min(x1, Math.min(xa, xb))), cb = Math.max(x0, Math.min(x1, Math.max(xa, xb)));
+      el("line", { x1: X(ca), y1: Y(fx + m * (ca - x)), x2: X(cb), y2: Y(fx + m * (cb - x)), stroke: red, "stroke-width": 2 }, svg); }
+    el("circle", { cx: X(x), cy: Y(0), r: last ? 5 : 3.5, fill: red }, svg);
+    const t = el("text", { x: X(x), y: Y(0) - 9, "text-anchor": "middle" }, svg); t.textContent = "x" + (i + 1);
+  }
+  table();
+}
+function table() {
+  const tb = document.querySelector("#tbl tbody"); tb.innerHTML = "";
+  const showRatio = !$("rh").hidden;
+  xs.forEach((x, i) => { const e = Math.abs(x - cur.r), en = Math.abs(xs[i + 1] - cur.r);
+    const ratio = i + 1 < xs.length && e > 1e-7 ? (en / (e * e)).toFixed(3) : "";
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${i + 1}</td><td>${fmt(x)}</td><td>${fmt(cur.f(x))}</td><td>${e.toExponential(2)}</td>` +
+      (showRatio ? `<td>${ratio}</td>` : ""); tb.appendChild(tr); });
+}
+function maybeReveal() {
+  if (!locked || xs.length < 4) return;
+  const box = $("reveal"); box.hidden = false;
+  const mine = cur.opts[choice], good = choice === cur.ans;
+  if (cur.kind === "converge") {
+    $("rh").hidden = false; table();
+    box.innerHTML = `You predicted: <em>${mine}</em>. ${good ? "That matches the table." : "The table says otherwise."} ` +
+      `The last column eₙ₊₁ / eₙ² stays near a constant, so once the estimate is close the number of correct decimals roughly doubles at each step. ` +
+      `Compare that constant with M/(2m) in the Newton's Method theorem of Section 4.4.`;
+  } else {
+    const cyc = Math.abs(xs[xs.length - 1] - xs[xs.length - 3]) < 1e-9;
+    box.innerHTML = `You predicted: <em>${mine}</em>. ${good ? "That matches." : "The estimates do not settle."} ` +
+      (cyc ? "Here they jump back and forth between two values. " : "Look at the estimates: they do not approach the zero. ") +
+      `Which hypothesis of the Newton's Method theorem fails near the starting estimate? Try other values of x₁.`;
+  }
+}
+$("fsel").innerHTML = FUNCS.map(F => `<option value="${F.id}">${F.label}</option>`).join("");
+$("fsel").addEventListener("change", e => setup(e.target.value));
+$("x1").addEventListener("input", e => { $("x1v").textContent = (+e.target.value).toFixed(2); reset(); });
+$("lock").addEventListener("click", () => {
+  const r = document.querySelector("input[name=p]:checked"); if (!r) { $("qtext").textContent = cur.q + " (Choose one answer first.)"; return; }
+  choice = +r.value; locked = true; $("lock").disabled = true; $("step").disabled = false; $("run").disabled = false;
+  document.querySelectorAll("input[name=p]").forEach(q => q.disabled = true);
+});
+$("step").addEventListener("click", () => { if (xs.length < 12) next(); draw(); maybeReveal(); });
+$("run").addEventListener("click", () => { for (let i = 0; i < 5 && xs.length < 12; i++) if (!next()) break; draw(); maybeReveal(); });
+$("reset").addEventListener("click", reset);
+setup("cube");
+</script>
+</body>
+</html>
